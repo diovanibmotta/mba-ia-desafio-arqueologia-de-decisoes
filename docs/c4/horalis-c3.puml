@@ -1,0 +1,52 @@
+@startuml horalis-c3
+!include <C4/C4_Component>
+
+title Horalis - C3 Componentes do container Aplicação (estado atual)
+
+Person(equipe, "Equipe da clínica", "Painel web")
+System_Ext(app, "App do paciente", "Cliente da API v1")
+ContainerDb(pg, "Banco de dados", "PostgreSQL 16", "Schema único com tenant_id")
+ContainerDb(redis, "Redis", "Redis 7", "Sessões, cache e fila")
+ContainerDb(s3, "Armazenamento de anexos", "Amazon S3", "Bucket privado")
+System_Ext(whatsapp, "WhatsApp Cloud API", "Lembretes")
+System_Ext(twilio, "Twilio", "SMS")
+System_Ext(sentry, "Sentry", "Erros")
+
+Container_Boundary(web, "Aplicação Laravel (app, worker e scheduler usam o mesmo código)") {
+    Component(painel, "Painel web", "Controllers + views Blade", "Agenda, agendamentos, pacientes, profissionais, lista de espera, login, anexos")
+    Component(api, "API v1", "Controllers REST + Sanctum", "Token por dispositivo, horários livres, agendamentos")
+    Component(tenancy, "Tenancy", "IdentificarTenant, TenantContext, BelongsToTenant, TenantScope", "Identifica a clínica e filtra toda consulta por tenant_id")
+    Component(agenda, "Agenda", "Disponibilidade", "Horários livres, conflitos, bloqueios e feriados")
+    Component(modelos, "Modelos Eloquent", "Eloquent + casts encrypted", "Agendamento, Paciente, Anexo, Tenant, User, ListaEspera")
+    Component(cripto, "Criptografia", "HashCpf (HMAC-SHA256)", "Hash para busca por CPF; cpf e notas_clinicas cifrados")
+    Component(anexos, "Anexos", "ArmazenamentoAnexos", "Upload ao S3 e URL temporária de 10 minutos")
+    Component(eventos, "Eventos de status", "AgendamentoStatusAlterado + listeners", "Registra log e marca a lista de espera")
+    Component(fila, "Fila de lembretes", "Comando lembretes:enfileirar + job EnviarLembreteAgendamento", "Seleciona, trava duplicidade e envia por canal")
+    Component(canais, "Canais de lembrete", "CanalLembrete, CanalComFallback, WhatsAppCloud, SmsTwilio", "WhatsApp principal, SMS como fallback")
+    Component(erros, "Relato de erros", "Exception Handler + Sentry SDK", "Envia exceções ao Sentry")
+}
+
+Rel(equipe, painel, "Usa", "HTTPS")
+Rel(app, api, "Chama", "HTTPS, REST")
+Rel(painel, tenancy, "Passa pelo middleware")
+Rel(api, tenancy, "Passa pelo middleware")
+Rel(painel, agenda, "Consulta disponibilidade")
+Rel(api, agenda, "Consulta disponibilidade")
+Rel(painel, modelos, "Lê e grava")
+Rel(api, modelos, "Lê e grava")
+Rel(painel, anexos, "Envia e baixa anexos")
+Rel(modelos, cripto, "Gera cpf_hash")
+Rel(modelos, eventos, "Dispara ao mudar status")
+Rel(fila, modelos, "Seleciona agendamentos")
+Rel(fila, canais, "Envia pelo canal")
+Rel(modelos, pg, "Consultas com tenant_id", "PostgreSQL")
+Rel(tenancy, pg, "Valida a clínica", "PostgreSQL")
+Rel(painel, redis, "Sessão", "Redis")
+Rel(fila, redis, "Fila e trava", "Redis")
+Rel(anexos, s3, "Guarda e assina URL", "HTTPS, AWS SDK")
+Rel(canais, whatsapp, "Canal principal", "HTTPS, Graph API")
+Rel(canais, twilio, "Fallback", "HTTPS, REST")
+Rel(erros, sentry, "Reporta", "HTTPS")
+
+SHOW_LEGEND()
+@enduml
